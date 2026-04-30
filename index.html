@@ -2,16 +2,15 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <title>FFXIV 市場數據 - 交易規律週期分析</title>
+    <title>FFXIV 市場數據 - 伺服器價值排行</title>
     <script src="https://cdn.jsdelivr.net/npm/vue@2.6.14/dist/vue.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
     <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
-    <!-- 修正 FlexSearch 的引入路徑 -->
-    <script src="https://bundle.run/flexsearch@0.7.31"></script>
+    <script src="https://cdn.jsdelivr.net/gh/nextapps-de/flexsearch@0.7.31/dist/flexsearch.bundle.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/idb-keyval@6/dist/umd.js"></script>
 
     <style>
-        :root { --accent: #00e5ff; --bg: #0c0c0e; --panel: #1e1e21; --border: #333; }
+        :root { --accent: #7c4dff; --bg: #0c0c0e; --panel: #1e1e21; --border: #333; }
         body { font-family: 'Noto Sans TC', sans-serif; background: var(--bg); color: #eee; margin: 0; }
         
         .top-nav {
@@ -29,23 +28,23 @@
             border: 1px solid var(--accent); border-radius: 8px; max-height: 300px; overflow-y: auto;
         }
         .dropdown-item { padding: 12px; cursor: pointer; border-bottom: 1px solid #333; }
-        .dropdown-item:hover { background: #2c2c30; color: var(--accent); }
+        .dropdown-item:hover { background: var(--accent); }
 
         .container { margin-top: 80px; padding: 20px; display: flex; flex-direction: column; align-items: center; }
-        .card { background: var(--panel); padding: 25px; border-radius: 12px; border: 1px solid var(--border); width: 100%; max-width: 1100px; margin-bottom: 20px; box-sizing: border-box; }
-        .badge { padding: 4px 10px; border-radius: 20px; font-size: 12px; margin-left: 10px; font-weight: bold; background: #1a3a3a; color: var(--accent); border: 1px solid var(--accent); }
-        
+        .card { background: var(--panel); padding: 20px; border-radius: 12px; border: 1px solid var(--border); width: 100%; max-width: 1100px; margin-bottom: 20px; box-sizing: border-box; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 12px; margin-left: 10px; font-weight: bold; }
+        .hq { background: #ffcc00; color: #000; }
+        .nq { background: #00ccff; color: #fff; }
         h3 { color: #aaa; font-size: 1.1rem; margin-top: 0; border-left: 4px solid var(--accent); padding-left: 10px; }
-        .insight-box { line-height: 1.6; color: #ccc; background: #121214; padding: 15px; border-radius: 8px; border-left: 4px solid #555; }
     </style>
 </head>
 <body>
 
 <div id="app">
     <nav class="top-nav">
-        <div style="margin-right: 20px; color: var(--accent); font-weight: bold; font-size: 1.2rem; letter-spacing: 1px;">CYCLE SCOUTER</div>
+        <div style="margin-right: 20px; color: var(--accent); font-weight: bold; font-size: 1.2rem;">FFXIV MARKET SCOUTER</div>
         <div class="search-box">
-            <input type="text" v-model="query" @input="onSearch" placeholder="輸入道具名稱...">
+            <input type="text" v-model="query" @input="onSearch" placeholder="搜尋道具名稱 (中/英)...">
             <div class="dropdown" v-if="results.length">
                 <div class="dropdown-item" v-for="item in results" :key="item.id" @click="selectItem(item)">
                     {{ item.name }} <small style="color:#777">#{{ item.id }}</small>
@@ -56,32 +55,23 @@
     </nav>
 
     <div class="container">
-        <!-- 熱力圖卡片 -->
         <div class="card" v-if="selectedItem">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-                <div style="display: flex; align-items: center;">
-                    <h1 style="margin:0">{{ selectedItem.name }}</h1>
-                    <span class="badge">深度分析：4800 筆</span>
-                </div>
-                <div style="text-align: right; font-size: 12px; color: #777;">
-                    數據範圍：{{ dataRange }}
-                </div>
+            <div style="display: flex; align-items: center; margin-bottom: 20px;">
+                <h1 style="margin:0">{{ selectedItem.name }}</h1>
+                <span :class="['badge', isHQ ? 'hq' : 'nq']">{{ isHQ ? 'HQ 道具分析' : 'NQ 道具分析' }}</span>
             </div>
             
-            <h3>每週成交規律熱力圖 (HQ Only)</h3>
-            <div id="cycle-heatmap" style="height: 550px;"></div>
+            <h3>伺服器銷量與價值排行 (由貴到便宜排序)</h3>
+            <div id="chart-world-rank" style="height: 500px;"></div>
         </div>
 
-        <!-- 洞察卡片 -->
-        <div class="card" v-if="insight">
-            <h3>市場行為洞察</h3>
-            <div class="insight-box" v-html="insight"></div>
+        <div class="card" v-if="selectedItem">
+            <h3>買家市場貢獻度與均價分析</h3>
+            <div id="chart-buyer-impact" style="height: 450px;"></div>
         </div>
 
         <div v-if="!selectedItem" style="margin-top: 20vh; opacity: 0.5; text-align: center;">
-            <div style="font-size: 50px; margin-bottom: 20px;">📊</div>
-            <h2>搜尋道具以生成 7x24 小時交易熱圖</h2>
-            <p>我們將歷遍最近 4800 筆成交紀錄，分析出最適合掛單的黃金時段</p>
+            <h2>請在上方輸入框搜尋道具開始分析</h2>
         </div>
     </div>
 </div>
@@ -90,19 +80,19 @@
 new Vue({
     el: '#app',
     data: {
-        query: '', results: [], itemsMap: new Map(), index: null,
-        selectedItem: null, status: '初始化資料庫...',
-        dataRange: '-', insight: ''
+        query: '',
+        results: [],
+        itemsMap: new Map(),
+        index: null,
+        selectedItem: null,
+        isHQ: false,
+        status: '初始化資料庫...'
     },
     async mounted() {
         try {
-            // 使用 idb-keyval 讀取緩存
-            let data = await idbKeyval.get('ff_items_v5');
+            let data = await idbKeyval.get('ff_items_v4');
             if (!data) {
-                const [idx, names] = await Promise.all([
-                    axios.get('items-index.json'), 
-                    axios.get('item-names-multi.json')
-                ]);
+                const [idx, names] = await Promise.all([axios.get('items-index.json'), axios.get('item-names-multi.json')]);
                 const temp = new Map();
                 idx.data.items.forEach(r => {
                     const o = {}; idx.data.fields.forEach((f, i) => o[f] = r[i]);
@@ -110,111 +100,112 @@ new Vue({
                     temp.set(String(o.id), o);
                 });
                 data = Array.from(temp.entries());
-                await idbKeyval.set('ff_items_v5', data);
+                await idbKeyval.set('ff_items_v4', data);
             }
             this.itemsMap = new Map(data);
-
-            // 初始化 FlexSearch 搜尋引擎
-            const FS = window.flexsearch || window.FlexSearch;
-            this.index = new FS.Index({ tokenize: "reverse", charset: "ucs2" });
+            this.index = new FlexSearch.Index({ tokenize: "reverse", charset: "ucs2" });
             this.itemsMap.forEach((v, k) => this.index.add(k, `${v.name} ${v.en}`));
-            
-            this.status = '系統就緒';
-        } catch (e) { 
-            console.error(e);
-            this.status = '初始化失敗'; 
-        }
+            this.status = '就緒';
+        } catch (e) { this.status = '讀取失敗'; }
     },
     methods: {
         onSearch() {
             if (!this.query.trim()) return this.results = [];
-            const ids = this.index.search(this.query, { limit: 12 });
+            const ids = this.index.search(this.query, { limit: 10 });
             this.results = ids.map(id => this.itemsMap.get(String(id)));
         },
 
         async selectItem(item) {
             this.selectedItem = item;
             this.query = ''; this.results = [];
-            this.status = `正在提取 ${item.name} 的 4800 筆數據...`;
+            this.status = `正在分析 ${item.name}...`;
 
             try {
-                // 抓取 4800 筆歷史數據
-                const res = await axios.get(`https://universalis.app/api/v2/history/繁中服/${item.id}?entries=4800`);
-                this.renderCycleHeatmap(res.data.entries);
+                const res = await axios.get(`https://universalis.app/api/v2/history/繁中服/${item.id}?entries=100`);
+                const entries = res.data.entries;
+                this.isHQ = entries.some(e => e.hq);
+                const filtered = entries.filter(e => e.hq === this.isHQ);
+
+                this.$nextTick(() => this.renderCharts(filtered));
                 this.status = '分析完成';
-            } catch (e) { 
-                this.status = 'API 請求失敗'; 
-            }
+            } catch (e) { this.status = 'Universalis API 請求出錯'; }
         },
 
-        renderCycleHeatmap(entries) {
-            const days = ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
-            const hours = Array.from({length: 24}, (_, i) => `${i}:00`);
-            
-            // 初始化 7(天) x 24(時) 矩陣
-            let zMatrix = Array.from({length: 7}, () => Array(24).fill(0));
-            let minTs = Infinity, maxTs = -Infinity;
-
-            entries.forEach(e => {
-                if (e.hq !== true) return; // 僅分析 HQ[cite: 1]
-
-                const ts = e.timestamp * 1000; // 秒轉毫秒[cite: 1]
-                const date = new Date(ts);
-                
-                if (e.timestamp < minTs) minTs = e.timestamp;
-                if (e.timestamp > maxTs) maxTs = e.timestamp;
-
-                let d = date.getDay(); // 0 是週日
-                d = (d === 0) ? 6 : d - 1; // 轉換為 0=一 ... 6=日
-                const h = date.getHours();
-
-                // 累加成交數量[cite: 1]
-                zMatrix[d][h] += e.quantity; 
-            });
-
-            this.dataRange = `${new Date(minTs*1000).toLocaleDateString()} ~ ${new Date(maxTs*1000).toLocaleDateString()}`;
-
-            const trace = {
-                z: zMatrix,
-                x: hours,
-                y: days,
-                type: 'heatmap',
-                colorscale: 'Viridis', // 越黃代表交易量越大
-                hovertemplate: '<b>%{y} %{x}</b><br>累計成交: %{z} HQ<extra></extra>',
-                showscale: true
-            };
-
-            const layout = {
+        renderCharts(data) {
+            const layoutBase = {
                 paper_bgcolor: 'rgba(0,0,0,0)',
                 plot_bgcolor: 'rgba(0,0,0,0)',
                 font: { color: '#eee' },
-                xaxis: { side: 'top', dtick: 1, gridcolor: '#333' },
-                yaxis: { autorange: 'reversed', gridcolor: '#333' },
-                margin: { t: 80, b: 40, l: 80, r: 20 }
+                margin: { t: 20, b: 50, l: 120, r: 50 }
             };
 
-            Plotly.newPlot('cycle-heatmap', [trace], layout);
-            this.generateInsight(zMatrix, days);
-        },
-
-        generateInsight(matrix, days) {
-            let maxVal = -1, peakDay = 0, peakHour = 0;
-            matrix.forEach((row, d) => {
-                row.forEach((val, h) => {
-                    if (val > maxVal) {
-                        maxVal = val; peakDay = d; peakHour = h;
-                    }
-                });
+            // 1. 伺服器價值排行 (Y=伺服器, X=銷量, 顏色=均價)
+            const worldStats = {};
+            data.forEach(e => {
+                if (!worldStats[e.worldName]) worldStats[e.worldName] = { priceSum: 0, count: 0, volume: 0 };
+                worldStats[e.worldName].priceSum += e.pricePerUnit;
+                worldStats[e.worldName].count++;
+                worldStats[e.worldName].volume += e.quantity;
             });
 
-            if (maxVal <= 0) {
-                this.insight = "數據不足，無法生成有效洞察。";
-                return;
-            }
+            // 轉換為陣列並按「均價」從貴到便宜排序 (descending)
+            const worldArr = Object.entries(worldStats).map(([name, s]) => ({
+                name,
+                avg: s.priceSum / s.count,
+                vol: s.volume
+            })).sort((a, b) => a.avg - b.avg); // Plotly Y軸排序是由下往上畫，所以用 a-b 反而會讓貴的在上面
 
-            this.insight = `偵測到該道具的<b>交易黃金時段</b>為 <span style="color:var(--accent)"><b>${days[peakDay]} ${peakHour}:00</b></span>。<br>` +
-                           `在統計區間內，此時段共計成交了 ${maxVal} 件 HQ 道具。<br>` +
-                           `建議：如果你是賣家，請確保在 ${days[peakDay]} 傍晚前完成補貨；如果你是買家，此時段通常競爭激烈，價格波動可能較大。`;
+            Plotly.newPlot('chart-world-rank', [{
+                y: worldArr.map(d => d.name),
+                x: worldArr.map(d => d.vol),
+                type: 'bar',
+                orientation: 'h',
+                marker: {
+                    color: worldArr.map(d => d.avg),
+                    colorscale: [[0, '#4caf50'], [0.5, '#ffeb3b'], [1, '#f44336']],
+                    showscale: true,
+                    colorbar: { title: '單價 (Gil)', thickness: 15 }
+                },
+                text: worldArr.map(d => `${Math.floor(d.avg)} G / 單位`),
+                hoverinfo: 'y+x+text'
+            }], { 
+                ...layoutBase,
+                xaxis: { title: '總成交銷量 (採樣區間)' },
+                yaxis: { title: '' }
+            });
+
+            // 2. 買家分析 (成交佔比)
+            const buyerStats = {};
+            const totalVolume = data.reduce((sum, e) => sum + e.quantity, 0);
+            data.forEach(e => {
+                const bKey = `${e.buyerName}<br>(@${e.worldName})`;
+                if (!buyerStats[bKey]) buyerStats[bKey] = { vol: 0, sum: 0 };
+                buyerStats[bKey].vol += e.quantity;
+                buyerStats[bKey].sum += e.pricePerUnit * e.quantity;
+            });
+
+            const topBuyers = Object.entries(buyerStats)
+                .map(([name, s]) => ({ name, share: (s.vol / totalVolume) * 100, avg: s.sum / s.vol }))
+                .sort((a, b) => b.share - a.share).slice(0, 12);
+
+            Plotly.newPlot('chart-buyer-impact', [{
+                x: topBuyers.map(b => b.name),
+                y: topBuyers.map(b => b.avg),
+                mode: 'markers+text',
+                text: topBuyers.map(b => b.share.toFixed(1) + '%'),
+                textposition: 'top center',
+                marker: {
+                    size: topBuyers.map(b => Math.max(b.share * 4, 15)),
+                    color: '#7c4dff',
+                    opacity: 0.6,
+                    line: { color: '#fff', width: 1 }
+                }
+            }], { 
+                ...layoutBase, 
+                xaxis: { title: '買家與伺服器' }, 
+                yaxis: { title: '採購平均單價 (Gil)' },
+                margin: { t: 40, b: 80, l: 80, r: 20 }
+            });
         }
     }
 });
